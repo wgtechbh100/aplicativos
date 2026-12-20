@@ -119,13 +119,15 @@ async function setupDatabase(cfg) {
   if (cfg.db.password && await canConnect(cfg.db)) { out('Banco de dados: OK.'); return; }
 
   title('Banco de dados');
-  const bundled = IS_WIN && fs.existsSync(path.join(MARIADB_BIN, 'mariadb-install-db.exe'));
+  // 64 bits: mariadb-install-db.exe | 32 bits (MariaDB 10.5): mysql_install_db.exe
+  const installDb = ['mariadb-install-db.exe', 'mysql_install_db.exe'].map((f) => path.join(MARIADB_BIN, f)).find((f) => fs.existsSync(f));
+  const bundled = IS_WIN && Boolean(installDb);
   if (bundled) {
     const rootPw = crypto.randomBytes(18).toString('base64url');
     if (!fs.existsSync(path.join(DATA, 'my.ini'))) {
       out('Criando o banco de dados interno (MariaDB) como serviço do Windows...');
       fs.mkdirSync(path.dirname(DATA), { recursive: true });
-      const r = spawnSync(path.join(MARIADB_BIN, 'mariadb-install-db.exe'),
+      const r = spawnSync(installDb,
         [`--datadir=${DATA}`, `--service=${DB_SERVICE}`, `--port=${DB_PORT}`, `--password=${rootPw}`], { stdio: 'inherit' });
       if (r.status !== 0) throw new Error('Não foi possível criar o banco interno.');
       spawnSync('sc', ['config', DB_SERVICE, 'start=', 'auto'], { stdio: 'ignore' });

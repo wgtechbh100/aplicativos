@@ -1,4 +1,4 @@
-; WG TECH Authenticator — instalador do servidor para Windows (Inno Setup 6)
+﻿; WG TECH Authenticator — instalador do servidor para Windows (Inno Setup 6)
 ; Compilado pelo GitHub Actions: ISCC /DDist=<pasta dist> /DOutDir=<saida> installer.iss
 ; dist\app      = pasta node\ com node_modules
 ; dist\runtime  = node.exe (Node.js LTS portátil)
@@ -30,9 +30,8 @@ UninstallDisplayIcon={app}\wgtech.ico
 Compression=lzma2/max
 SolidCompression=yes
 PrivilegesRequired=admin
-ArchitecturesAllowed=x64compatible
-ArchitecturesInstallIn64BitMode=x64compatible
-MinVersion=10.0
+; Sem trava de arquitetura: instala em Windows 32 e 64 bits (escolhe os arquivos certos).
+ArchitecturesInstallIn64BitMode=x64
 WizardStyle=modern
 CloseApplications=no
 
@@ -44,8 +43,10 @@ Name: "desktopicon"; Description: "Criar atalho ""Abrir painel"" na Área de Tra
 
 [Files]
 Source: "{#Dist}\app\*"; DestDir: "{app}\app"; Flags: recursesubdirs createallsubdirs ignoreversion; Excludes: "config\config.js,logs\*,storage\*,tests\*"
-Source: "{#Dist}\runtime\*"; DestDir: "{app}\runtime"; Flags: recursesubdirs createallsubdirs ignoreversion
-Source: "{#Dist}\mariadb\*"; DestDir: "{app}\mariadb"; Flags: recursesubdirs createallsubdirs ignoreversion
+Source: "{#Dist}\runtime-x64\*"; DestDir: "{app}\runtime"; Flags: recursesubdirs createallsubdirs ignoreversion; Check: Is64BitInstallMode
+Source: "{#Dist}\runtime-x86\*"; DestDir: "{app}\runtime"; Flags: recursesubdirs createallsubdirs ignoreversion; Check: not Is64BitInstallMode
+Source: "{#Dist}\mariadb-x64\*"; DestDir: "{app}\mariadb"; Flags: recursesubdirs createallsubdirs ignoreversion; Check: Is64BitInstallMode
+Source: "{#Dist}\mariadb-x86\*"; DestDir: "{app}\mariadb"; Flags: recursesubdirs createallsubdirs ignoreversion; Check: not Is64BitInstallMode
 Source: "wgtech.ico"; DestDir: "{app}"; Flags: ignoreversion
 
 [Dirs]
@@ -80,6 +81,20 @@ Type: files; Name: "{group}\Abrir painel.url"
 Type: files; Name: "{autodesktop}\WG TECH Painel.url"
 
 [Code]
+function InitializeSetup(): Boolean;
+var V: TWindowsVersion;
+begin
+  GetWindowsVersionEx(V);
+  Result := True;
+  if V.Major < 10 then
+  begin
+    MsgBox('O WG TECH Authenticator precisa do Windows 10 ou Windows 11 (32 ou 64 bits).' + #13#10 + #13#10 +
+      'Este computador está com uma versão anterior do Windows (' + IntToStr(V.Major) + '.' + IntToStr(V.Minor) + ').' + #13#10 +
+      'O Node.js e o banco de dados usados pelo servidor não funcionam nela.', mbError, MB_OK);
+    Result := False;
+  end;
+end;
+
 procedure StopEverything();
 var R: Integer;
 begin
