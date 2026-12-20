@@ -83,7 +83,7 @@ function loadConfig() {
   delete require.cache[require.resolve(CONFIG)];
   const cur = require(CONFIG);
   const d = defaults();
-  return { ...d, ...cur, app: { ...d.app, ...cur.app }, whatsapp: { ...d.whatsapp, ...cur.whatsapp }, secrets: { ...d.secrets, ...cur.secrets } };
+  return { ...d, ...cur, db_admin: cur.db_admin, app: { ...d.app, ...cur.app }, whatsapp: { ...d.whatsapp, ...cur.whatsapp }, secrets: { ...d.secrets, ...cur.secrets } };
 }
 
 function saveConfig(cfg) {
@@ -114,42 +114,81 @@ function waitPort(port, seconds) {
 async function setupDatabase(cfg) {
   const mysql = require('mysql2/promise');
   const canConnect = async (c) => {
-    try { const conn = await mysql.createConnection({ ...c }); await conn.end(); return true; } catch (e) { return false; }
+    try { const conn = await mysql.createConnection({ ...c }); await conn.query('SELECT 1'); await conn.end(); return true; } catch (e) { return false; }
   };
   if (cfg.db.password && await canConnect(cfg.db)) { out('Banco de dados: OK.'); return; }
 
   title('Banco de dados');
-  // 64 bits: mariadb-install-db.exe | 32 bits (MariaDB 10.5): mysql_install_db.exe
+  // 64 bits: mariadb-install-db.exe | 32 bits (MariaDB 10.3): mysql_install_db.exe
   const installDb = ['mariadb-install-db.exe', 'mysql_install_db.exe'].map((f) => path.join(MARIADB_BIN, f)).find((f) => fs.existsSync(f));
   const bundled = IS_WIN && Boolean(installDb);
+  const svc = (...a) => spawnSync('sc', a, { stdio: 'ignore' });
+
+  /** Cria (ou recria) o usuário do programa usando a senha de administrador do banco. */
+  const createAppUser = async () => {
+    const root = await mysql.createConnection({ host: '127.0.0.1', port: DB_PORT, user: 'root', password: cfg.db_admin.password });
+    const appPw = crypto.randomBytes(18).toString('base64url');
+    await root.query('CREATE DATABASE IF NOT EXISTS wgtech_auth CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci');
+    for (const host of ['127.0.0.1', 'localhost']) {
+      await root.query('CREATE USER IF NOT EXISTS ?@? IDENTIFIED BY ?', ['wgauth', host, appPw]);
+      await root.query('ALTER USER ?@? IDENTIFIED BY ?', ['wgauth', host, appPw]);
+      await root.query('GRANT ALL PRIVILEGES ON wgtech_auth.* TO ?@?', ['wgauth', host]);
+    }
+    await root.query('FLUSH PRIVILEGES');
+    await root.end();
+    cfg.db = { host: '127.0.0.1', port: DB_PORT, user: 'wgauth', password: appPw, database: 'wgtech_auth' };
+    saveConfig(cfg);
+  };
+
+  const freshInstall = async () => {
+    // A senha de administrador é gravada ANTES de tudo: se algo falhar, dá para continuar depois.
+    cfg.db_admin = { user: 'root', password: crypto.randomBytes(18).toString('base64url') };
+    saveConfig(cfg);
+    out('Criando o banco de dados interno (MariaDB) como serviço do Windows...');
+    fs.mkdirSync(path.dirname(DATA), { recursive: true });
+    const r = spawnSync(installDb, [`--datadir=${DATA}`, `--service=${DB_SERVICE}`, `--port=${DB_PORT}`, `--password=${cfg.db_admin.password}`], { stdio: 'inherit' });
+    if (r.status !== 0) throw new Error('Não foi possível criar o banco interno.');
+  };
+
+  const startAndWait = async () => {
+    svc('config', DB_SERVICE, 'start=', 'auto');
+    svc('start', DB_SERVICE);
+    out('Aguardando o banco ligar (pode levar até 2 minutos)...');
+    if (!(await waitPort(DB_PORT, 120))) throw new Error('O serviço do banco (WGTechAuthDB) não ligou. Reinicie o computador e rode o assistente de novo.');
+  };
+
+  const resetBundled = async () => {
+    out('Recriando o banco interno do zero...');
+    svc('stop', DB_SERVICE);
+    await new Promise((r) => setTimeout(r, 4000));
+    svc('delete', DB_SERVICE);
+    await new Promise((r) => setTimeout(r, 2000));
+    fs.rmSync(DATA, { recursive: true, force: true });
+    delete cfg.db_admin;
+  };
+
   if (bundled) {
-    const rootPw = crypto.randomBytes(18).toString('base64url');
     if (!fs.existsSync(path.join(DATA, 'my.ini'))) {
-      out('Criando o banco de dados interno (MariaDB) como serviço do Windows...');
-      fs.mkdirSync(path.dirname(DATA), { recursive: true });
-      const r = spawnSync(installDb,
-        [`--datadir=${DATA}`, `--service=${DB_SERVICE}`, `--port=${DB_PORT}`, `--password=${rootPw}`], { stdio: 'inherit' });
-      if (r.status !== 0) throw new Error('Não foi possível criar o banco interno.');
-      spawnSync('sc', ['config', DB_SERVICE, 'start=', 'auto'], { stdio: 'ignore' });
-      spawnSync('sc', ['start', DB_SERVICE], { stdio: 'ignore' });
-      if (!(await waitPort(DB_PORT, 40))) throw new Error('O serviço do banco não iniciou.');
-      const appPw = crypto.randomBytes(18).toString('base64url');
-      const root = await mysql.createConnection({ host: '127.0.0.1', port: DB_PORT, user: 'root', password: rootPw, multipleStatements: true });
-      await root.query('CREATE DATABASE IF NOT EXISTS wgtech_auth CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci');
-      await root.query("CREATE USER IF NOT EXISTS 'wgauth'@'127.0.0.1' IDENTIFIED BY ?", [appPw]);
-      await root.query("ALTER USER 'wgauth'@'127.0.0.1' IDENTIFIED BY ?", [appPw]);
-      await root.query("GRANT ALL PRIVILEGES ON wgtech_auth.* TO 'wgauth'@'127.0.0.1'");
-      await root.query('FLUSH PRIVILEGES');
-      await root.end();
-      cfg.db = { host: '127.0.0.1', port: DB_PORT, user: 'wgauth', password: appPw, database: 'wgtech_auth' };
-      saveConfig(cfg);
+      await freshInstall();
+      await startAndWait();
+      await createAppUser();
       out('Banco interno criado e ligado (serviço "WGTechAuthDB", inicia com o Windows).');
       return;
     }
-    spawnSync('sc', ['start', DB_SERVICE], { stdio: 'ignore' });
-    await waitPort(DB_PORT, 20);
+    await startAndWait();
     if (await canConnect(cfg.db)) { out('Banco de dados: OK.'); return; }
-    out('O banco interno existe, mas a senha da configuração não confere. Informe os dados manualmente.');
+    if (cfg.db_admin?.password) {
+      try { await createAppUser(); out('Usuário do banco recriado.'); return; } catch (e) { out(`Não consegui com a senha de administrador guardada (${e.code || e.message}).`); }
+    }
+    out('O banco interno ficou pela metade numa instalação anterior.');
+    if (await yes('Recriar o banco interno agora? (é o recomendado na primeira instalação)', 's')) {
+      await resetBundled();
+      await freshInstall();
+      await startAndWait();
+      await createAppUser();
+      out('Banco interno recriado e ligado.');
+      return;
+    }
   }
   out('Informe um MySQL/MariaDB já instalado:');
   cfg.db.host = await ask('Servidor', { def: cfg.db.host || '127.0.0.1' });
