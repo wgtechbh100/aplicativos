@@ -7,6 +7,7 @@
 declare(strict_types=1);
 
 if (!defined('WGA_ROOT')) {
-    define('WGA_ROOT', dirname(__DIR__));
+    // Pacote da hospedagem: tudo na raiz do site (src/ ao lado). Desenvolvimento: public/ separado.
+    define('WGA_ROOT', is_dir(__DIR__ . '/src') ? __DIR__ : dirname(__DIR__));
 }
 require WGA_ROOT . '/src/bootstrap.php';

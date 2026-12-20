@@ -71,6 +71,18 @@ final class WgTechApiSender implements MessageSender
         }
 
         $resp = (array) ($this->cfg['response'] ?? []);
+        if (($resp['success_path'] ?? '') === 'auto') {
+            // Formato livre: aceita, a menos que a resposta diga claramente que falhou.
+            // A entrega real é confirmada no instalador, quando você digita o código recebido.
+            $st = strtolower((string) ($json['status'] ?? ''));
+            $failed = ($json['success'] ?? null) === false || ($json['ok'] ?? null) === false
+                || !empty($json['error']) || in_array($st, ['error', 'erro', 'fail', 'failed', 'falha'], true);
+            if ($failed) {
+                return SendResult::failed('WhatsApp API recusou: ' . mb_substr((string) ($json['error'] ?? $json['message'] ?? $json['status'] ?? 'erro'), 0, 100));
+            }
+            $id = $json['id'] ?? $json['message_id'] ?? $json['messageId'] ?? ($json['data']['id'] ?? null);
+            return SendResult::accepted(is_scalar($id) ? (string) $id : null);
+        }
         $successPath = (string) ($resp['success_path'] ?? 'success');
         $expected = $resp['success_value'] ?? true;
         $actual = self::path($json, $successPath);

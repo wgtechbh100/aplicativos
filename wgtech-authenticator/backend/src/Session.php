@@ -16,7 +16,10 @@ final class Session
             return;
         }
         $https = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off')
-            || (($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '') === 'https' && in_array($_SERVER['REMOTE_ADDR'] ?? '', (array) App::config('app.trusted_proxies', []), true));
+            || (($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '') === 'https'
+                && (App::config('app.behind_https_proxy') === true
+                    || in_array($_SERVER['REMOTE_ADDR'] ?? '', (array) App::config('app.trusted_proxies', []), true)))
+            || (($_SERVER['HTTP_X_FORWARDED_SSL'] ?? '') === 'on' && App::config('app.behind_https_proxy') === true);
         if (App::isProduction() && !$https) {
             http_response_code(403);
             exit('HTTPS obrigatório em produção.');

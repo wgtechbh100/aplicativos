@@ -19,6 +19,11 @@ final class App
         self::$root = $root;
         $path = getenv('WGA_CONFIG') ?: $root . '/config/config.php';
         if (!is_file($path)) {
+            // Ainda não instalado: manda para o instalador pelo navegador, se ele existir.
+            if (PHP_SAPI !== 'cli' && is_file($root . '/instalar.php')) {
+                header('Location: instalar.php', true, 303);
+                exit;
+            }
             http_response_code(500);
             exit("Configuração ausente. Copie config/config.example.php para config/config.php.\n");
         }
@@ -81,9 +86,19 @@ final class App
             return self::$sender;
         }
         $mode = self::config('whatsapp.mode', 'http');
-        self::$sender = $mode === 'simulated'
-            ? new SimulatedSender(self::$root . '/storage/dev-outbox', !self::isProduction() && self::config('app.env') === 'development')
-            : new WgTechApiSender((array) self::config('whatsapp', []));
+        $w = (array) self::config('whatsapp', []);
+        if ($mode === 'simulated') {
+            self::$sender = new SimulatedSender(self::$root . '/storage/dev-outbox', !self::isProduction() && self::config('app.env') === 'development');
+        } elseif (!empty($w['motors']) && is_array($w['motors'])) {
+            // Vários motores/instâncias: tenta em ordem até um aceitar (ex.: WhatsApp #9, reserva #5).
+            $list = [];
+            foreach ($w['motors'] as $m) {
+                $list[(string) ($m['name'] ?? 'motor')] = new WgTechApiSender(array_replace($w, (array) $m));
+            }
+            self::$sender = new \WgAuth\Messaging\FailoverSender($list);
+        } else {
+            self::$sender = new WgTechApiSender($w);
+        }
         return self::$sender;
     }
 

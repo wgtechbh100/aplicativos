@@ -1,0 +1,23 @@
+WG TECH Authenticator — instalação na ZentexNode
+================================================
+
+1) BANCO: no painel da ZentexNode, crie um banco MySQL VAZIO e anote:
+   servidor, nome do banco, usuário e senha.
+
+2) ARQUIVOS: descompacte este ZIP e envie TODO o conteúdo para a pasta raiz do site
+   wgauth.wginvestim634.web.zentexnode.com (onde ficaria um index.php).
+   As pastas config/ e storage/ precisam de permissão de escrita (755 ou 775).
+
+3) INSTALAR: abra no navegador
+   https://wgauth.wginvestim634.web.zentexnode.com/instalar.php
+   Preencha: dados do banco, token da EMPRESA da WG TECH WhatsApp API PRO,
+   seu usuário, senha e WhatsApp. Anote os 10 códigos de recuperação.
+   Digite o código que chegar no WhatsApp. Pronto.
+
+4) ENTRAR: https://wgauth.wginvestim634.web.zentexnode.com/login.php
+
+5) CELULAR: no painel → "Segurança e celulares vinculados" → Gerar QR Code.
+   No app WG TECH Authenticator → Ler QR Code → conferir a impressão digital → Ativar.
+
+Segurança: o instalador só funciona nas primeiras 48 horas depois de enviado e se tranca
+sozinho ao terminar. Depois de instalado, apague o arquivo instalar.php.
