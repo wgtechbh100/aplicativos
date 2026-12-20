@@ -10,7 +10,7 @@ on:
 env:
   NODE_VERSION: '22.12.0'          # última linha do Node.js com versão 32 bits para Windows
   MARIADB_X64: '11.4.4'
-  MARIADB_X86_CANDIDATES: '10.6.21 10.6.20 10.6.19 10.5.28 10.5.27 10.5.26 10.4.34'
+  MARIADB_X86_CANDIDATES: '10.3.39 10.3.38 10.3.37 10.3.36 10.3.35 10.3.34 10.3.33 10.3.32 10.3.31 10.3.30 10.3.29 10.3.28 10.3.27 10.3.26 10.3.25 10.3.24 10.3.23 10.3.22 10.3.21 10.3.20'   # última linha com Windows 32 bits
   INNO_VERSION: '6.2.2'            # gera instaladores que abrem em qualquer Windows (32/64 bits)
   APP_VERSION: '1.0.1'
 
