@@ -112,9 +112,9 @@ jobs:
         run: |
           choco install innosetup --version=$env:INNO_VERSION --force --allow-downgrade -y --no-progress
           $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
-          $head = (& $iscc /? 2>&1 | Select-Object -First 3) -join ' '
-          Write-Host $head
-          if ($head -notmatch [regex]::Escape($env:INNO_VERSION)) { throw "Inno Setup errado: $head" }
+          $ver = (Get-Item "${env:ProgramFiles(x86)}\Inno Setup 6\Compil32.exe").VersionInfo.ProductVersion
+          Write-Host "Inno Setup instalado: $ver"
+          if (-not $ver.StartsWith($env:INNO_VERSION)) { throw "Inno Setup errado: $ver" }
           "ISCC=$iscc" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
 
       - name: Compilar o instalador (.exe)
