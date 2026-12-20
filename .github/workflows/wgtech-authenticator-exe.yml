@@ -12,7 +12,7 @@ env:
   MARIADB_X64: '11.4.4'
   MARIADB_X86_CANDIDATES: '10.3.39 10.3.38 10.3.37 10.3.36 10.3.35 10.3.34 10.3.33 10.3.32 10.3.31 10.3.30 10.3.29 10.3.28 10.3.27 10.3.26 10.3.25 10.3.24 10.3.23 10.3.22 10.3.21 10.3.20'   # última linha com Windows 32 bits
   INNO_VERSION: '6.2.2'            # gera instaladores que abrem em qualquer Windows (32/64 bits)
-  APP_VERSION: '1.0.1'
+  APP_VERSION: '1.0.2'
 
 jobs:
   exe:
@@ -55,11 +55,19 @@ jobs:
           }
           if (-not $ok) { throw "Nenhuma versão 32 bits do MariaDB encontrada" }
           Write-Host "MariaDB 32 bits: $ok"
+          # Só o necessário do banco: servidor, criador do banco, DLLs e "share" (mensagens/charsets).
+          # Ferramentas de backup, testes e clientes ficam de fora (economiza centenas de MB no disco).
+          $keep = 'mariadbd.exe','mysqld.exe','mariadb-install-db.exe','mysql_install_db.exe','mariadb.exe','mysql.exe','mariadb-upgrade.exe','mysql_upgrade.exe'
           foreach ($a in 'x64','x86') {
             Expand-Archive "mariadb-$a.zip" -DestinationPath "mdbtmp-$a"
             $m = Get-ChildItem "mdbtmp-$a" -Directory | Select-Object -First 1
-            robocopy $m.FullName "$dist\mariadb-$a" /E /NFL /NDL /NJH /NJS /XD include mysql-test sql-bench /XF *.pdb *.lib
-            if ($LASTEXITCODE -ge 8) { throw "robocopy mariadb $a falhou" }
+            New-Item -ItemType Directory -Force "$dist\mariadb-$a\bin" | Out-Null
+            Get-ChildItem "$($m.FullName)\bin" -File | Where-Object { $keep -contains $_.Name -or $_.Extension -eq '.dll' } |
+              Copy-Item -Destination "$dist\mariadb-$a\bin"
+            robocopy "$($m.FullName)\share" "$dist\mariadb-$a\share" /E /NFL /NDL /NJH /NJS
+            if ($LASTEXITCODE -ge 8) { throw "robocopy share $a falhou" }
+            $mb = [math]::Round(((Get-ChildItem "$dist\mariadb-$a" -Recurse -File | Measure-Object Length -Sum).Sum)/1MB,1)
+            Write-Host "MariaDB $a no instalador: $mb MB"
           }
           "DIST=$dist" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
           exit 0
@@ -133,7 +141,8 @@ jobs:
             if (-not (Test-Path "C:\WGTechTeste\$f")) { throw "faltou $f" }
           }
           & C:\WGTechTeste\runtime\node.exe -p "'node instalado: ' + process.arch"
-          Write-Host "Instalação silenciosa OK ($([math]::Round($exe.Length/1MB,1)) MB)"
+          $disk = [math]::Round(((Get-ChildItem C:\WGTechTeste -Recurse -File | Measure-Object Length -Sum).Sum)/1MB,1)
+          Write-Host "Instalação silenciosa OK (instalador $([math]::Round($exe.Length/1MB,1)) MB, ocupa $disk MB no disco)"
 
       - uses: actions/upload-artifact@v4
         with:
