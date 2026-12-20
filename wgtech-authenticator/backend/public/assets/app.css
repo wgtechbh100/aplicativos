@@ -49,3 +49,5 @@ code{background:#12161b;padding:2px 6px;border-radius:6px} code.big{font-size:1.
 table{width:100%;border-collapse:collapse;font-size:.9rem}
 th,td{text-align:left;padding:8px;border-bottom:1px solid var(--line);white-space:nowrap}
 th{color:var(--muted);font-weight:600}
+.wrap{word-break:break-all}
+input.inline{width:auto;margin-right:6px}

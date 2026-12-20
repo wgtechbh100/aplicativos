@@ -12,5 +12,5 @@ Http::handle(function () {
     $body = Http::jsonBody();
     $row = TwoFactor::verifyFromBrowser($pre['request_id'], $pre['token'], (string) ($body['code'] ?? ''), Util::clientIp());
     Session::completeLogin(Users::find((int) $row['user_id']), $row);
-    return ['redirect' => (string) App::config('integration.after_login_url', 'painel.php')];
+    return ['redirect' => \WgAuth\Remote::afterLoginUrl()];
 });

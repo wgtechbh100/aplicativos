@@ -12,5 +12,5 @@ Http::handle(function () {
     // Só a pré-sessão original pode concluir uma aprovação feita no APK.
     $row = TwoFactor::completeAfterApproval($pre['request_id'], $pre['token']);
     Session::completeLogin(Users::find((int) $row['user_id']), $row);
-    return ['redirect' => (string) App::config('integration.after_login_url', 'painel.php')];
+    return ['redirect' => \WgAuth\Remote::afterLoginUrl()];
 });

@@ -23,7 +23,7 @@ View::header('Verificação', 'page-verify');
 ?>
 <section class="card narrow" id="verify"
   data-csrf="<?= Util::e(Session::csrfToken()) ?>"
-  data-next="<?= Util::e((string) App::config('integration.after_login_url', 'painel.php')) ?>"
+  data-next="<?= Util::e(\WgAuth\Remote::afterLoginUrl()) ?>"
   data-login="<?= Util::e((string) App::config('integration.login_url', 'login.php')) ?>">
   <h1>Verificação em duas etapas</h1>
   <div class="ref-box">

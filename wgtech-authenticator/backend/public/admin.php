@@ -13,6 +13,7 @@ $flash = $_SESSION['wga_flash'] ?? null;
 unset($_SESSION['wga_flash']);
 $pairing = null;
 $newCodes = null;
+$newSecret = null;
 $error = null;
 
 if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
@@ -32,6 +33,20 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
                 Devices::revoke($deviceId, $uid, 'revogado pelo proprietário');
                 $_SESSION['wga_flash'] = 'Celular revogado. Ele não consegue mais aprovar acessos.';
                 Http::redirect('admin.php');
+            case 'remote_save':
+                $ret = trim((string) ($_POST['return_url'] ?? ''));
+                if (!preg_match('#^https?://[^\s]+$#', $ret)) {
+                    throw new ApiError(422, 'bad_url', 'Informe o endereço de retorno completo, começando com https://');
+                }
+                $gen = !empty($_POST['gen_secret']) || !\WgAuth\Remote::configured();
+                $newSecret = $gen ? rtrim(strtr(base64_encode(random_bytes(32)), '+/', '-_'), '=') : null;
+                \WgAuth\Remote::saveSettings($ret, $newSecret, trim((string) ($_POST['external_user'] ?? '')), $uid);
+                $user = Users::find($uid);
+                if (!$newSecret) {
+                    $_SESSION['wga_flash'] = 'Integração com o WG TECH Remote salva.';
+                    Http::redirect('admin.php');
+                }
+                break;
             case 'recovery_new':
                 $newCodes = RecoveryCodes::regenerate($uid);
                 break;
@@ -104,6 +119,26 @@ View::header('Segurança');
     </li>
   <?php endforeach; ?>
   </ul>
+</section>
+
+<section class="card">
+  <h2>Integração com o WG TECH Remote Pro</h2>
+  <?php if ($newSecret): ?>
+    <div class="alert alert-warn">Copie a chave abaixo para a configuração do WG TECH Remote (WGAUTH_SECRET). Ela <strong>não aparece de novo</strong>. Não mande por chat.</div>
+    <p><code class="big wrap"><?= Util::e($newSecret) ?></code></p>
+  <?php endif; ?>
+  <?php $remoteOn = \WgAuth\Remote::configured(); ?>
+  <p>Situação: <strong><?= $remoteOn ? 'ativada' : 'desativada' ?></strong>. Endereço deste Authenticator para o Remote: <code><?= Util::e((string) \WgAuth\App::config('app.base_url')) ?></code></p>
+  <form method="post">
+    <input type="hidden" name="csrf" value="<?= Util::e($csrf) ?>">
+    <input type="hidden" name="action" value="remote_save">
+    <label for="return_url">Endereço de retorno no Remote (rota que recebe a confirmação)</label>
+    <input id="return_url" name="return_url" placeholder="https://remote.seudominio.com.br/auth/wgauth/retorno" value="<?= Util::e((string) \WgAuth\App::config('remote.return_url', '')) ?>">
+    <label for="external_user">Seu nome de usuário no Remote (se for diferente de "<?= Util::e($user['username']) ?>")</label>
+    <input id="external_user" name="external_user" value="<?= Util::e((string) ($user['external_user_id'] ?? '')) ?>">
+    <?php if ($remoteOn): ?><label><input type="checkbox" name="gen_secret" value="1" class="inline"> Gerar uma chave nova (a antiga para de funcionar)</label><?php endif; ?>
+    <button class="btn btn-primary"><?= $remoteOn ? 'Salvar' : 'Ativar e gerar a chave' ?></button>
+  </form>
 </section>
 
 <section class="card">
