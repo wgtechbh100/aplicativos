@@ -24,7 +24,7 @@ const MARIADB_BIN = path.join(BASE, 'mariadb', 'bin');
 const DATA = path.join(BASE, 'data', 'db');
 const IS_WIN = process.platform === 'win32';
 const DB_SERVICE = 'WGTechAuthDB';
-const DB_PORT = 3307;
+const DB_PORT = 3417; // padrão; o assistente escolhe outra se estiver ocupada
 const TASK = 'WG TECH Authenticator';
 const ONLY = process.argv[2] || '';
 
@@ -98,6 +98,15 @@ function saveConfig(cfg) {
   }
 }
 
+/** true se ninguém está usando a porta (para o banco interno não brigar com outro MySQL). */
+function portFree(port) {
+  return new Promise((resolve) => {
+    const srv = net.createServer();
+    srv.once('error', () => resolve(false));
+    srv.listen(port, '127.0.0.1', () => srv.close(() => resolve(true)));
+  });
+}
+
 function waitPort(port, seconds) {
   const until = Date.now() + seconds * 1000;
   return new Promise((resolve) => {
@@ -123,10 +132,15 @@ async function setupDatabase(cfg) {
   const installDb = ['mariadb-install-db.exe', 'mysql_install_db.exe'].map((f) => path.join(MARIADB_BIN, f)).find((f) => fs.existsSync(f));
   const bundled = IS_WIN && Boolean(installDb);
   const svc = (...a) => spawnSync('sc', a, { stdio: 'ignore' });
+  /** Porta do banco interno: a gravada no my.ini dele (ou a escolhida na criação). */
+  const iniPort = () => {
+    try { const m = fs.readFileSync(path.join(DATA, 'my.ini'), 'utf8').match(/^\s*port\s*=\s*(\d+)/m); return m ? Number(m[1]) : null; } catch (e) { return null; }
+  };
+  let port = cfg.db_admin?.port || iniPort() || DB_PORT;
 
   /** Cria (ou recria) o usuário do programa usando a senha de administrador do banco. */
   const createAppUser = async () => {
-    const root = await mysql.createConnection({ host: '127.0.0.1', port: DB_PORT, user: 'root', password: cfg.db_admin.password });
+    const root = await mysql.createConnection({ host: '127.0.0.1', port, user: 'root', password: cfg.db_admin.password });
     const appPw = crypto.randomBytes(18).toString('base64url');
     await root.query('CREATE DATABASE IF NOT EXISTS wgtech_auth CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci');
     for (const host of ['127.0.0.1', 'localhost']) {
@@ -136,17 +150,24 @@ async function setupDatabase(cfg) {
     }
     await root.query('FLUSH PRIVILEGES');
     await root.end();
-    cfg.db = { host: '127.0.0.1', port: DB_PORT, user: 'wgauth', password: appPw, database: 'wgtech_auth' };
+    cfg.db = { host: '127.0.0.1', port, user: 'wgauth', password: appPw, database: 'wgtech_auth' };
     saveConfig(cfg);
   };
 
   const freshInstall = async () => {
     // A senha de administrador é gravada ANTES de tudo: se algo falhar, dá para continuar depois.
-    cfg.db_admin = { user: 'root', password: crypto.randomBytes(18).toString('base64url') };
+    // Escolhe uma porta que NENHUM outro programa (ex.: MySQL do motor) esteja usando.
+    port = null;
+    for (const p of [3417, 3418, 3419, 3427, 3437, 3447, 3457, 3467, 3477, 3487]) {
+      if (await portFree(p)) { port = p; break; }
+    }
+    if (!port) throw new Error('Não achei uma porta livre para o banco interno.');
+    out(`Porta do banco interno: ${port}`);
+    cfg.db_admin = { user: 'root', password: crypto.randomBytes(18).toString('base64url'), port };
     saveConfig(cfg);
     out('Criando o banco de dados interno (MariaDB) como serviço do Windows...');
     fs.mkdirSync(path.dirname(DATA), { recursive: true });
-    const r = spawnSync(installDb, [`--datadir=${DATA}`, `--service=${DB_SERVICE}`, `--port=${DB_PORT}`, `--password=${cfg.db_admin.password}`], { stdio: 'inherit' });
+    const r = spawnSync(installDb, [`--datadir=${DATA}`, `--service=${DB_SERVICE}`, `--port=${port}`, `--password=${cfg.db_admin.password}`], { stdio: 'inherit' });
     if (r.status !== 0) throw new Error('Não foi possível criar o banco interno.');
   };
 
@@ -154,7 +175,7 @@ async function setupDatabase(cfg) {
     svc('config', DB_SERVICE, 'start=', 'auto');
     svc('start', DB_SERVICE);
     out('Aguardando o banco ligar (pode levar até 2 minutos)...');
-    if (!(await waitPort(DB_PORT, 120))) throw new Error('O serviço do banco (WGTechAuthDB) não ligou. Reinicie o computador e rode o assistente de novo.');
+    if (!(await waitPort(port, 120))) throw new Error('O serviço do banco (WGTechAuthDB) não ligou. Reinicie o computador e rode o assistente de novo.');
   };
 
   const resetBundled = async () => {
@@ -162,7 +183,11 @@ async function setupDatabase(cfg) {
     svc('stop', DB_SERVICE);
     await new Promise((r) => setTimeout(r, 4000));
     svc('delete', DB_SERVICE);
-    await new Promise((r) => setTimeout(r, 2000));
+    // Espera o Windows remover o serviço antigo de verdade (senão não dá para criar outro com o mesmo nome).
+    for (let i = 0; i < 30; i++) {
+      if (spawnSync('sc', ['query', DB_SERVICE], { stdio: 'ignore' }).status === 1060) break;
+      await new Promise((r) => setTimeout(r, 1000));
+    }
     fs.rmSync(DATA, { recursive: true, force: true });
     delete cfg.db_admin;
   };
