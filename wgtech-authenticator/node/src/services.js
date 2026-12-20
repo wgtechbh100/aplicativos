@@ -330,6 +330,16 @@ function httpSender(w) {
     let json;
     try { json = JSON.parse(body); } catch (e) { return SendResult.failed('Resposta da WhatsApp API não é JSON.'); }
     const r = w.response || {};
+    if (r.success_path === 'auto') {
+      // Formato desconhecido: aceita, a menos que a resposta diga claramente que falhou.
+      // (A entrega de verdade é confirmada no assistente, quando você digita o código recebido.)
+      const st = String(json.status ?? '').toLowerCase();
+      const failed = json.success === false || json.ok === false || (json.error && json.error !== false)
+        || ['error', 'erro', 'fail', 'failed', 'falha'].includes(st);
+      if (failed) return SendResult.failed(`WhatsApp API recusou: ${String(json.error || json.message || json.status || 'erro').slice(0, 100)}`);
+      const id = json.id ?? json.message_id ?? json.messageId ?? json.data?.id ?? null;
+      return SendResult.accepted(id != null && typeof id !== 'object' ? id : null);
+    }
     const successPath = r.success_path || 'success';
     const expected = 'success_value' in r ? r.success_value : true;
     if (pathGet(json, successPath) !== expected) return SendResult.failed(`WhatsApp API não confirmou o aceite (campo ${successPath}).`);

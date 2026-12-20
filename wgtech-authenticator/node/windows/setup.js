@@ -354,9 +354,28 @@ async function setupAutostart(cfg) {
     if (ONLY === '--inicio') { await setupAutostart(cfg); return; }
     await setupDatabase(cfg);
     migrate();
+    if (ONLY === '--wgapi') {
+      // WG TECH WhatsApp API PRO: POST api.php?action=send, X-API-Token, JSON {instance_id, phone, message}
+      title('WG TECH WhatsApp API PRO');
+      out('Cole o TOKEN DA EMPRESA (painel da API → Integração API). Use o botão direito do mouse para colar.');
+      out('Atenção: é o token da EMPRESA, não a chave do motor.');
+      const tok = await ask('Token da empresa', { hidden: true });
+      if (!tok) throw new Error('Token vazio.');
+      const base = 'https://wgapi20.wginvestim634.web.zentexnode.com';
+      const inst = (id) => ({ ...cfg.whatsapp.request, phone_field: 'phone', message_field: 'message', phone_format: 'digits', extra: { instance_id: id } });
+      cfg.whatsapp.endpoint = '/api.php?action=send';
+      cfg.whatsapp.request = inst(9);
+      cfg.whatsapp.response = { success_path: 'auto', success_value: true, id_path: '' };
+      cfg.whatsapp.motors = [
+        { name: 'WhatsApp #9 (principal)', base_url: base, endpoint: '/api.php?action=send', token: tok, health_url: base + '/', request: inst(9) },
+        { name: 'WhatsApp #5 (reserva)', base_url: base, endpoint: '/api.php?action=send', token: tok, health_url: base + '/', request: inst(5) },
+      ];
+      saveConfig(cfg);
+      out('API configurada: instância 9 (principal) e 5 (reserva).');
+    }
     if (ONLY === '--motores') { await setupMotors(cfg, true); }
     else await setupMotors(cfg, false);
-    if (ONLY !== '--motores' && ONLY !== '--whatsapp') {
+    if (ONLY !== '--motores' && ONLY !== '--whatsapp' && ONLY !== '--wgapi') {
       title('Endereço para o celular');
       out('É o endereço HTTPS pelo qual o app acessa este computador de fora (ex.: Tailscale ou Cloudflare).');
       out('Se ainda não tem, deixe como está e ajuste depois pelo atalho "Configurar".');
@@ -367,11 +386,11 @@ async function setupAutostart(cfg) {
     const wga = createWgAuth(cfg);
     try {
       const owner = await setupOwner(wga);
-      await setupWhatsapp(wga, cfg, owner, ONLY === '--whatsapp' || ONLY === '--motores');
+      await setupWhatsapp(wga, cfg, owner, ONLY === '--whatsapp' || ONLY === '--motores' || ONLY === '--wgapi');
     } finally {
       await wga.close();
     }
-    if (!ONLY) await setupAutostart(cfg);
+    if (!ONLY || ONLY === '--wgapi') await setupAutostart(cfg);
     out('\nTudo pronto. Para vincular o celular: entre no painel → Segurança → Gerar QR Code.');
   } catch (e) {
     out(`\nERRO: ${e.message}`);
