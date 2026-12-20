@@ -112,16 +112,17 @@ jobs:
         run: |
           choco install innosetup --version=$env:INNO_VERSION --force --allow-downgrade -y --no-progress
           $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
-          $ver = (Get-Item "${env:ProgramFiles(x86)}\Inno Setup 6\Compil32.exe").VersionInfo.ProductVersion
-          Write-Host "Inno Setup instalado: $ver"
-          if (-not $ver.StartsWith($env:INNO_VERSION)) { throw "Inno Setup errado: $ver" }
           "ISCC=$iscc" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
 
       - name: Compilar o instalador (.exe)
         run: |
           $out = Join-Path $env:RUNNER_TEMP 'out'
-          & $env:ISCC "/DDist=$env:DIST" "/DOutDir=$out" "/DAppVer=$env:APP_VERSION" wgtech-authenticator\node\windows\installer.iss
-          if ($LASTEXITCODE -ne 0) { throw "ISCC falhou" }
+          $log = & $env:ISCC "/DDist=$env:DIST" "/DOutDir=$out" "/DAppVer=$env:APP_VERSION" wgtech-authenticator\node\windows\installer.iss 2>&1
+          $code = $LASTEXITCODE
+          $log | Select-Object -Last 15 | ForEach-Object { Write-Host $_ }
+          if ($code -ne 0) { $log | ForEach-Object { Write-Host $_ }; throw "ISCC falhou" }
+          $engine = ($log | Select-String 'Compiler engine version').ToString()
+          if ($engine -notmatch [regex]::Escape($env:INNO_VERSION)) { throw "Compilado com versão errada do Inno: $engine" }
           "OUT=$out" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
 
       - name: Testar instalação silenciosa
