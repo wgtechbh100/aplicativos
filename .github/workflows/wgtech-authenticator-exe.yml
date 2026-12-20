@@ -110,19 +110,11 @@ jobs:
 
       - name: Instalar Inno Setup ${{ env.INNO_VERSION }}
         run: |
-          $ProgressPreference = 'SilentlyContinue'
-          Invoke-WebRequest "https://files.jrsoftware.org/is/6/innosetup-$env:INNO_VERSION.exe" -OutFile inno.exe
-          Start-Process .\inno.exe -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/SP-','/DIR=C:\inno-wgtech' -Wait
-          $iscc = @('C:\inno-wgtech\ISCC.exe', "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1
+          choco install innosetup --version=$env:INNO_VERSION --force --allow-downgrade -y --no-progress
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
           $head = (& $iscc /? 2>&1 | Select-Object -First 3) -join ' '
           Write-Host $head
-          if ($head -notmatch [regex]::Escape($env:INNO_VERSION)) {
-            Write-Host "Forçando Inno Setup $env:INNO_VERSION via choco..."
-            choco install innosetup --version=$env:INNO_VERSION --force --allow-downgrade -y --no-progress
-            $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
-            $head = (& $iscc /? 2>&1 | Select-Object -First 3) -join ' '
-            if ($head -notmatch [regex]::Escape($env:INNO_VERSION)) { throw "Não consegui usar o Inno Setup $env:INNO_VERSION ($head)" }
-          }
+          if ($head -notmatch [regex]::Escape($env:INNO_VERSION)) { throw "Inno Setup errado: $head" }
           "ISCC=$iscc" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
 
       - name: Compilar o instalador (.exe)
