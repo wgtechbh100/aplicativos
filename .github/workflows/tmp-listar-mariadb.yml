@@ -1,0 +1,12 @@
+name: tmp listar mariadb 32 bits
+on: push
+jobs:
+  listar:
+    if: github.ref == 'refs/heads/wgtech-authenticator'
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          for v in 10.6.21 10.5.27 10.4.34 10.3.39 10.11.11; do
+            echo "== $v"; curl -sL "https://archive.mariadb.org/mariadb-$v/" | grep -oE 'href="[^"]*win[^"]*"' | head
+            curl -sL "https://archive.mariadb.org/mariadb-$v/win32-packages/" | grep -oE 'href="[^"]*\.zip"' | head -3
+          done
