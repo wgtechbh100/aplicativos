@@ -1,0 +1,104 @@
+name: WG TECH Authenticator - Instalador Windows (.exe)
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'wgtech-authenticator/node/**'
+      - '.github/workflows/wgtech-authenticator-exe.yml'
+
+env:
+  NODE_VERSION: '22.12.0'
+  MARIADB_VERSION: '11.4.4'
+  APP_VERSION: '1.0.0'
+
+jobs:
+  exe:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: Instalar dependências do servidor
+        working-directory: wgtech-authenticator/node
+        run: npm ci --omit=dev --no-audit --no-fund
+
+      - name: Montar pasta do instalador (app + Node.js + MariaDB)
+        run: |
+          $dist = Join-Path $env:RUNNER_TEMP 'dist'
+          New-Item -ItemType Directory -Force "$dist\app","$dist\runtime","$dist\mariadb" | Out-Null
+          robocopy wgtech-authenticator\node "$dist\app" /E /NFL /NDL /NJH /NJS /XD tests storage logs /XF config.js
+          if ($LASTEXITCODE -ge 8) { throw "robocopy app falhou" }
+
+          Invoke-WebRequest "https://nodejs.org/dist/v$env:NODE_VERSION/node-v$env:NODE_VERSION-win-x64.zip" -OutFile node.zip
+          Expand-Archive node.zip -DestinationPath nodetmp
+          Copy-Item "nodetmp\node-v$env:NODE_VERSION-win-x64\node.exe" "$dist\runtime\node.exe"
+
+          Invoke-WebRequest "https://archive.mariadb.org/mariadb-$env:MARIADB_VERSION/winx64-packages/mariadb-$env:MARIADB_VERSION-winx64.zip" -OutFile mariadb.zip
+          Expand-Archive mariadb.zip -DestinationPath mdbtmp
+          $m = Get-ChildItem mdbtmp -Directory | Select-Object -First 1
+          robocopy $m.FullName "$dist\mariadb" /E /NFL /NDL /NJH /NJS /XD include mysql-test sql-bench /XF *.pdb *.lib
+          if ($LASTEXITCODE -ge 8) { throw "robocopy mariadb falhou" }
+          "DIST=$dist" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          exit 0
+
+      - name: Teste no Windows (banco embutido + servidor)
+        run: |
+          $d = $env:DIST
+          $data = Join-Path $env:RUNNER_TEMP 'dbtest'
+          & "$d\mariadb\bin\mariadb-install-db.exe" "--datadir=$data" --port=3310 --password=rootTeste123
+          if ($LASTEXITCODE -ne 0) { throw "mariadb-install-db falhou" }
+          Start-Process "$d\mariadb\bin\mariadbd.exe" -ArgumentList "--defaults-file=$data\my.ini" -WindowStyle Hidden
+          Start-Sleep -Seconds 8
+          $cfg = Join-Path $env:RUNNER_TEMP 'cfg-teste.js'
+          $key = & "$d\runtime\node.exe" -e "process.stdout.write(require('crypto').randomBytes(32).toString('base64'))"
+          @"
+          module.exports = { app: { env: 'production', base_url: 'http://localhost:8088', trusted_proxies: ['127.0.0.1'], allow_localhost_http: true },
+            server: { host: '127.0.0.1', port: 8088 },
+            db: { host: '127.0.0.1', port: 3310, user: 'root', password: 'rootTeste123', database: 'wgtech_auth' },
+            secrets: { hmac_key: '$key' }, session: { name: 'WGTECHSESS', secure: true },
+            whatsapp: { mode: 'http', motors: [], contract_confirmed: false }, integration: {} };
+          "@ | Out-File -FilePath $cfg -Encoding utf8
+          & "$d\runtime\node.exe" -e "const m=require('$($d -replace '\\','/')/app/node_modules/mysql2/promise');m.createConnection({host:'127.0.0.1',port:3310,user:'root',password:'rootTeste123'}).then(c=>c.query('CREATE DATABASE wgtech_auth').then(()=>c.end()))"
+          $env:WGA_NODE_CONFIG = $cfg
+          & "$d\runtime\node.exe" "$d\app\bin\wgtech.js" migrate
+          if ($LASTEXITCODE -ne 0) { throw "migrate falhou" }
+          Start-Process "$d\runtime\node.exe" -ArgumentList "server.js" -WorkingDirectory "$d\app" -WindowStyle Hidden
+          Start-Sleep -Seconds 4
+          $r = Invoke-WebRequest -UseBasicParsing http://127.0.0.1:8088/login.php
+          if ($r.StatusCode -ne 200 -or $r.Content -notmatch 'Entrar no painel') { throw "login.php não abriu" }
+          $h = Invoke-RestMethod http://127.0.0.1:8088/api/health
+          if (-not $h.ok) { throw "health falhou" }
+          Write-Host "OK: banco embutido, migrações e servidor funcionando no Windows"
+          Get-Process node -ErrorAction SilentlyContinue | Stop-Process -Force
+          Get-Process mariadbd -ErrorAction SilentlyContinue | Stop-Process -Force
+
+      - name: Compilar o instalador (.exe)
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress; $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" }
+          $out = Join-Path $env:RUNNER_TEMP 'out'
+          & $iscc "/DDist=$env:DIST" "/DOutDir=$out" "/DAppVer=$env:APP_VERSION" wgtech-authenticator\node\windows\installer.iss
+          if ($LASTEXITCODE -ne 0) { throw "ISCC falhou" }
+          "OUT=$out" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+      - name: Testar instalação silenciosa
+        run: |
+          $exe = Get-ChildItem "$env:OUT\*.exe" | Select-Object -First 1
+          Start-Process $exe.FullName -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/DIR=C:\WGTechTeste' -Wait
+          foreach ($f in 'runtime\node.exe','app\server.js','app\windows\setup.js','mariadb\bin\mariadbd.exe') {
+            if (-not (Test-Path "C:\WGTechTeste\$f")) { throw "faltou $f" }
+          }
+          & C:\WGTechTeste\runtime\node.exe C:\WGTechTeste\app\bin\wgtech.js key:generate
+          Write-Host "Instalação silenciosa OK ($([math]::Round($exe.Length/1MB,1)) MB)"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: WGTECH-Authenticator-Servidor-Setup
+          path: ${{ env.OUT }}\*.exe

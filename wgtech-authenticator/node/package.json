@@ -1,0 +1,17 @@
+{
+  "name": "wgtech-authenticator",
+  "version": "1.0.0",
+  "description": "WG TECH Authenticator — verificação em duas etapas para o WG TECH Remote Pro (servidor Node.js para a ZentexNode)",
+  "main": "index.js",
+  "private": true,
+  "license": "UNLICENSED",
+  "engines": { "node": ">=18" },
+  "scripts": {
+    "start": "node server.js",
+    "migrate": "node bin/wgtech.js migrate"
+  },
+  "dependencies": {
+    "bcryptjs": "^2.4.3",
+    "mysql2": "^3.11.0"
+  }
+}

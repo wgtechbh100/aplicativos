@@ -1,0 +1,9 @@
+Options -Indexes
+DirectoryIndex index.php
+# Redireciona HTTP -> HTTPS (descomente em produção se o painel do provedor não fizer isso)
+# RewriteEngine On
+# RewriteCond %{HTTPS} !=on
+# RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [L,R=301]
+<Files "_boot.php">
+  Require all denied
+</Files>
